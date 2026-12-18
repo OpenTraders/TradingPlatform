@@ -2,6 +2,8 @@
 
 <!-- What changes and why, in a few lines. -->
 
+Cut input handling: <!-- `none`, or the guards the review found cut and that were restored -->
+
 ## Links
 
 <!-- REQ-/IMPL- ids, issue, ADR. -->
@@ -9,7 +11,7 @@
 ## Size
 
 Changed lines (excluding `.github/pr-size-exclude.txt` paths) must stay **<= 500 (hard cap)**;
-split PRs over **300** lines. Check with `TP_PR_BASE=origin/main scripts/ci/pr-size.sh`.
+split PRs over **300** lines. Check with `TP_PR_BASE=origin/<base branch> scripts/ci/pr-size.sh` (usually `origin/development`).
 
 ## Checklist
 

@@ -7,22 +7,34 @@ Thanks for helping. These rules apply to people and AI agents alike.
 Check the open issues and PRs. If someone already has the work in an open PR, pick something else or
 comment to agree an order. For a large change, open an issue first.
 
+## Branches
+
+| Branch | Purpose | Changes by | Merged into |
+| --- | --- | --- | --- |
+| `main` | Released, tested code | PR from `development` only, owner approves | — |
+| `development` | Integration branch | PRs from feature branches only | `main`, one PR per release (merge commit) |
+| `<type>/<topic>` | One piece of work: `feat/`, `fix/`, `docs/`, `chore/`, `test/` | its author | `development` (squash), then deleted |
+
+- Branch from the latest `development` and open your PR against `development`. Never open a
+  feature PR against `main`.
+- Rebase onto `origin/development` before opening or updating a PR, and re-run the checks if the
+  tree changed. A stacked PR targets the PR below it.
+- `main` and `development` are protected on GitHub: a PR with an approving review from the code
+  owner is required; no direct pushes, no force pushes, no deletion.
+- Install the local hook once per clone: `scripts/hooks/install.sh`. Its `pre-push` hook also
+  refuses direct pushes to `main` and `development`.
+- Outside contributors: fork, branch, and open the PR from your fork to `development`.
+
 ## Workflow
 
-- `main` changes only through pull requests. Branch names: `<type>/<short-topic>`, for example
-  `feat/protocol-handshake`, `fix/tpctl-usage`, `docs/...`, `chore/...`.
-- Install the local guard once per clone: `scripts/hooks/install.sh`. Its `pre-push` hook refuses
-  direct pushes to `main` (deliberate exception: `TP_ALLOW_MAIN_PUSH=1`, used only for the
-  initial repository push).
-- Outside contributors: fork, branch, and open the PR from your fork to `main`.
 - Run `scripts/dev.sh ci` before opening a PR. It builds the dev image and runs the job scripts
   `scripts/ci/<job>.sh`. See the README "Development" section. GitHub Actions is never used
   (ADR-0008).
 
 ## Local checks
 
-Every PR must pass the full local run (`scripts/dev.sh ci`, with `TP_PR_BASE=origin/main` for the
-`pr-size` job) on its exact head commit. Record the results in the PR body. There are no
+Every PR must pass the full local run (`scripts/dev.sh ci`, with `TP_PR_BASE=origin/development`, or the
+base of a stacked PR, for the `pr-size` job) on its exact head commit. Record the results in the PR body. There are no
 server-side checks and GitHub Actions is never used (ADR-0008). The jobs:
 
 <!-- required-checks:start -->
@@ -40,7 +52,7 @@ server-side checks and GitHub Actions is never used (ADR-0008). The jobs:
 ## PR size
 
 A PR's changed lines (additions + deletions against the merge base) are counted by the
-`pr-size` job (run locally: `TP_PR_BASE=origin/main scripts/ci/pr-size.sh`), excluding
+`pr-size` job (run locally: `TP_PR_BASE=origin/development scripts/ci/pr-size.sh`), excluding
 lockfiles, generated code, vendored code, test fixtures/vectors and
 standard config boilerplate listed in `.github/pr-size-exclude.txt`.
 
@@ -88,15 +100,15 @@ secret file patterns, and the `secrets` job runs gitleaks locally over the full
 history before each merge.
 If a secret is committed, treat it as leaked: revoke and rotate it, then remove it from history.
 
-## Branch rules
+## Merging
 
-There is no server-side branch protection and there are no required status checks. The rules are:
+There are no required status checks (no hosted CI). The rules are:
 
-- PR-only changes to `main`.
 - The full local run is green on the exact head commit.
-- The owner approves every merge.
-- Squash merge (`gh pr merge N --squash`).
-- The local `pre-push` hook is installed; it is the only guard against direct pushes to `main`.
+- The code owner approves every merge; a new push dismisses an earlier approval, and review
+  threads must be resolved.
+- Feature PRs are squash-merged into `development` (`gh pr merge N --squash --delete-branch`).
+- `development` → `main` is one PR per release, merged with a merge commit, approved by the owner.
 
 ## Third-party code
 
