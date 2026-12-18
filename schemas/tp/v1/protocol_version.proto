@@ -1,0 +1,13 @@
+// Wire protocol version exchanged when two platform components connect
+// (desktop, engine, strategy worker). Compatibility rule: docs/decisions/0002-repo-layout-container-ci.md.
+edition = "2023";
+
+package tp.v1;
+
+// Version of the tp.v<major> wire protocol spoken by one side of a connection.
+message ProtocolVersion {
+  // Incremented on incompatible changes. 0 means "unset" and is never compatible.
+  uint32 major = 1;
+  // Incremented on backward-compatible additions within a major version.
+  uint32 minor = 2;
+}

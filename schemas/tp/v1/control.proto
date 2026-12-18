@@ -1,0 +1,163 @@
+// Operator commands, sent only on control.sock. Start, Stop algo and Square off: "Controls" in
+// docs/decisions/0004-engine-durability-and-order-state.md, and 0007-session-and-control-refinements.md.
+edition = "2023";
+
+package tp.v1;
+
+import "tp/v1/bus.proto";
+import "tp/v1/common.proto";
+import "tp/v1/orders.proto";
+
+// At most one deployment is ACTIVE; STOPPED is persisted until a deliberate StartAlgo.
+enum DeploymentState {
+  DEPLOYMENT_STATE_UNSPECIFIED = 0;
+  DEPLOYMENT_STATE_ACTIVE = 1;
+  DEPLOYMENT_STATE_STOPPED = 2;
+}
+
+message DeploymentView {
+  string deployment_id = 1;
+  DeploymentState state = 2;
+  // Set only for STOPPED.
+  StopReason stop_reason = 3;
+}
+
+// Make a deployment ACTIVE. Starting the ACTIVE deployment again returns it unchanged. Refused with
+// DEPLOYMENT_ACTIVE while another is ACTIVE and SQUARE_OFF_RUNNING while a Square off is RUNNING.
+message StartAlgo {
+  string deployment_id = 1;
+}
+
+// Stop a deployment (reason OPERATOR_STOP); cancels and closes nothing. Idempotent: naming a STOPPED
+// deployment returns it unchanged. Absent deployment_id means the ACTIVE one; none ACTIVE → NOT_STARTED.
+message StopAlgo {
+  string deployment_id = 1;
+}
+
+// Reply to StartAlgo and StopAlgo.
+message DeploymentResult {
+  oneof result {
+    DeploymentView deployment = 1;
+    Error error = 2;
+  }
+}
+
+// Start Square off + stop, or return the RUNNING operation. Watch progress with EngineStatus.last_square_off;
+// never resend SquareOff to poll: one sent after the operation ended starts a new one.
+message SquareOff {
+  // Reply when the operation ends or after this many milliseconds, whichever is first; at most 300000,
+  // else INVALID_ARGUMENT. Absent means 0: reply at once, usually RUNNING. Client timeout: wait_ms + margin.
+  uint32 wait_ms = 1;
+}
+
+enum SquareOffState {
+  SQUARE_OFF_STATE_UNSPECIFIED = 0;
+  SQUARE_OFF_STATE_RUNNING = 1;
+  // Every bucket is CLOSED or NOTHING_TO_DO.
+  SQUARE_OFF_STATE_COMPLETE = 2;
+  // Finished with at least one other bucket state; run Square off again as a new operation.
+  SQUARE_OFF_STATE_INCOMPLETE = 3;
+}
+
+enum SquareOffBucketState {
+  SQUARE_OFF_BUCKET_STATE_UNSPECIFIED = 0;
+  SQUARE_OFF_BUCKET_STATE_IN_PROGRESS = 1;
+  SQUARE_OFF_BUCKET_STATE_CLOSED = 2;
+  // Platform net 0 and no platform orders to cancel.
+  SQUARE_OFF_BUCKET_STATE_NOTHING_TO_DO = 3;
+  // Ambiguous: the platform's own working orders were cancelled and no close was sent.
+  SQUARE_OFF_BUCKET_STATE_SKIPPED_AMBIGUOUS = 4;
+  // An UNKNOWN platform order or a cancel unconfirmed at its deadline; no close was sent.
+  SQUARE_OFF_BUCKET_STATE_INCOMPLETE_UNKNOWN = 5;
+  // A late fill over-closed the bucket; never corrected automatically.
+  SQUARE_OFF_BUCKET_STATE_INCOMPLETE_RESIDUAL = 6;
+  // The close was refused (error set) or ended without closing the position (REJECTED/CANCELLED/EXPIRED;
+  // see close_order_id).
+  SQUARE_OFF_BUCKET_STATE_FAILED = 7;
+}
+
+// A bucket where the platform had a position or working orders. The counts are defined for every state.
+message BucketResult {
+  Bucket bucket = 1;
+  SquareOffBucketState state = 2;
+  // Human-readable, e.g. "CANCEL_UNCONFIRMED"; for display only.
+  string detail = 3;
+  uint32 cancelled_orders = 4;
+  // Cancels unanswered at the step deadline (never resent), and platform orders in UNKNOWN.
+  uint32 unconfirmed_cancels = 5;
+  uint32 unknown_orders = 6;
+  // Signed platform net left after the over-close; set only for INCOMPLETE_RESIDUAL.
+  int64 residual_qty = 7;
+  // The close order (key sq:<operation_id>:<bucket>); set once a close is recorded.
+  uint64 close_order_id = 8;
+  // Set only for FAILED when the close was refused, e.g. CAP_VALUE or NO_REFERENCE_PRICE.
+  Error error = 9;
+}
+
+message SquareOffReport {
+  uint64 operation_id = 1;
+  SquareOffState state = 2;
+  // No deployment was ACTIVE when this report was recorded: this operation stopped it (reason SQUARE_OFF)
+  // or none was. Not a live fact.
+  bool algo_stopped = 3;
+  // Platform net 0 and no working or UNKNOWN platform orders in every bucket. Says nothing about the
+  // broker account, which can still hold manual positions.
+  bool engine_flat = 4;
+  repeated BucketResult buckets = 5;
+  // Nanoseconds since the Unix epoch (UTC); finished_ns is absent while RUNNING.
+  int64 started_ns = 6;
+  int64 finished_ns = 7;
+}
+
+message SquareOffResult {
+  oneof result {
+    SquareOffReport report = 1;
+    Error error = 2;
+  }
+}
+
+// Fake broker only (Phase 2): an external fill without platform identity, as if traded manually. The
+// engine refuses it with INVALID_ARGUMENT unless it runs the fake broker. Every field except
+// bucket.account is required; quantity is positive.
+message FakeInject {
+  // An absent account means the engine's broker account.
+  Bucket bucket = 1;
+  Side side = 2;
+  int64 quantity = 3;
+  Decimal price = 4;
+}
+
+message FakeInjectResult {
+  oneof result {
+    FillView fill = 1;
+    Error error = 2;
+  }
+}
+
+message EngineStatusRequest {}
+
+// Receive counters persisted by the fake broker across restarts.
+message FakeBrokerStatus {
+  uint64 received_submits = 1;
+  uint64 received_cancels = 2;
+  uint64 received_modifies = 3;
+}
+
+message EngineStatus {
+  repeated DeploymentView deployments = 1;
+  // Every bucket the engine tracks.
+  repeated PositionView positions = 2;
+  // Every non-final order of every scope, including UNKNOWN.
+  repeated OrderView open_orders = 3;
+  // The latest Square off; absent if none was ever run.
+  SquareOffReport last_square_off = 4;
+  // Present only when the engine runs the fake broker.
+  FakeBrokerStatus fake_broker = 5;
+}
+
+message EngineStatusResult {
+  oneof result {
+    EngineStatus status = 1;
+    Error error = 2;
+  }
+}

@@ -1,0 +1,54 @@
+# Paths NOT counted by the PR-size gate (scripts/ci/pr-size.sh, ADR-0002).
+# Gitignore-style globs, one per line, no negation:
+#   - no "/" in the pattern  -> matches a file or directory name at any depth
+#   - contains "/"           -> matched against the full repo-relative path
+#   - trailing "/"           -> matches everything under such a directory
+#   - "*" stays within one path segment, "**" crosses segments
+# Changes to this file count toward the PR size, so they are always visible in review.
+
+# Lockfiles
+package-lock.json
+pnpm-lock.yaml
+yarn.lock
+uv.lock
+poetry.lock
+requirements*.lock
+Cargo.lock
+
+# Generated code
+*.pb.h
+*.pb.cc
+*_pb2.py
+*_pb2.pyi
+*.d.ts
+generated/
+
+# Vendored third-party code
+third_party/
+
+# Test fixtures and recorded data
+tests/fixtures/
+testdata/
+*.tsv
+
+# Standard configuration boilerplate
+tsconfig*.json
+eslint.config.*
+.eslintrc*
+.prettierrc*
+prettier.config.*
+vitest.config.*
+vite.config.*
+.editorconfig
+.gitignore
+.gitattributes
+.clang-format
+.clang-tidy
+CMakePresets.json
+
+# GitHub templates and settings (workflows are NOT excluded)
+.github/pull_request_template.md
+.github/PULL_REQUEST_TEMPLATE/
+.github/ISSUE_TEMPLATE/
+.github/CODEOWNERS
+.github/dependabot.yml

@@ -1,0 +1,71 @@
+# Shared decimal vectors, consumed by native/domain (GoogleTest) and sdk/python (pytest).
+# Rule (ADR-0005): fixed scale 10^-4, strict grammar -?\d+(\.\d{1,4})?, never rounded.
+# op: parse (a = text) | add, sub (a, b decimals) | mul (a decimal, b int64) | multiple_of (a, step b)
+# result: canonical text, true/false for multiple_of, or error:<syntax|overflow>
+# Every row has exactly 4 tab-separated columns; unused ones are empty. Fields are never trimmed:
+# "parse<TAB><TAB><TAB>error:syntax" is a real empty input. Digits are ASCII 0-9 only.
+# Syntax errors take precedence over overflow. mul's b is a base-10 int64.
+# multiple_of with a step <= 0 is false.
+op	a	b	result
+parse	100		100
+parse	100.05		100.05
+parse	100.0500		100.05
+parse	0.0025		0.0025
+parse	-12.5		-12.5
+parse	0		0
+parse	-0		0
+parse	-0.0000		0
+parse	007.10		7.1
+parse	922337203685477.5807		922337203685477.5807
+parse	-922337203685477.5808		-922337203685477.5808
+parse	1.00005		error:syntax
+parse	1.		error:syntax
+parse	.5		error:syntax
+parse	+1		error:syntax
+parse	1e3		error:syntax
+parse	NaN		error:syntax
+parse	1 000		error:syntax
+parse	1,5		error:syntax
+parse	-		error:syntax
+parse	--1		error:syntax
+parse	1.2.3		error:syntax
+parse			error:syntax
+parse	922337203685477.5808		error:overflow
+parse	-922337203685477.5809		error:overflow
+parse	123456789012345678901234567890		error:overflow
+parse	99999999999999999999999.12345		error:syntax
+parse	922337203685478		error:overflow
+parse	9223372036854775808		error:overflow
+parse	 1		error:syntax
+parse	1 		error:syntax
+parse	１２		error:syntax
+parse	-00		0
+parse	-0.5		-0.5
+parse	0.0001		0.0001
+add	0.1	0.2	0.3
+add	-1.5	1.5	0
+add	922337203685477.5807	0.0001	error:overflow
+add	-922337203685477.5808	-0.0001	error:overflow
+add	922337203685477.5807	-922337203685477.5808	-0.0001
+sub	100.05	0.05	100
+sub	0.05	100.05	-100
+sub	-922337203685477.5808	0.0001	error:overflow
+sub	0	-922337203685477.5808	error:overflow
+sub	922337203685477.5807	-0.0001	error:overflow
+mul	100.05	3	300.15
+mul	-0.0025	4	-0.01
+mul	1.5	0	0
+mul	2.5	-3	-7.5
+mul	0.0001	9223372036854775807	922337203685477.5807
+mul	-922337203685477.5808	1	-922337203685477.5808
+mul	922337203685477.5807	2	error:overflow
+mul	-922337203685477.5808	-1	error:overflow
+multiple_of	100.05	0.05	true
+multiple_of	100.03	0.05	false
+multiple_of	1.0025	0.0025	true
+multiple_of	-0.1	0.05	true
+multiple_of	0	0.05	true
+multiple_of	-0.07	0.05	false
+multiple_of	0	0	false
+multiple_of	1	0	false
+multiple_of	1	-0.05	false

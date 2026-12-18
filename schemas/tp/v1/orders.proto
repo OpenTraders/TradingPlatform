@@ -1,0 +1,139 @@
+// Order commands and their results. Checks and states: docs/decisions/0004-engine-durability-and-order-state.md,
+// 0005-values-identifiers-and-socket-protocol.md and 0006-order-command-refinements.md. Quantities are int64
+// units (shares or contracts, never lots). An engine_order_id is > 0 and fits in int64. A required field that
+// is absent or UNSPECIFIED is INVALID_ARGUMENT.
+edition = "2023";
+
+package tp.v1;
+
+import "tp/v1/common.proto";
+
+// Place an order. The bucket's account is the engine's broker account.
+message SubmitOrder {
+  // Required. [A-Za-z0-9._:-]{1,64}, scoped to the strategy. Same key and parameters returns the existing order.
+  string request_key = 1;
+  // Required.
+  InstrumentId instrument = 2;
+  // Required.
+  Product product = 3;
+  // Required, also with quantity omitted: it must then oppose the platform position (ADR-0006).
+  Side side = 4;
+  // Required.
+  OrderType order_type = 5;
+  // Required.
+  Purpose purpose = 6;
+  // Positive. Absent only for CLOSE/STOPLOSS/TARGET: the platform's full net position, fixed when accepted.
+  int64 quantity = 7;
+  // LIMIT and SL only.
+  Decimal price = 8;
+  // SL and SL_M only.
+  Decimal trigger_price = 9;
+}
+
+// Change a working order. engine_order_id, request_key and at least one new value are required; absent
+// values stay unchanged. Type, side and purpose cannot change.
+message ModifyOrder {
+  uint64 engine_order_id = 1;
+  // Own namespace, separate from order keys.
+  string request_key = 2;
+  // New total quantity; must be at least the filled quantity.
+  int64 quantity = 3;
+  Decimal price = 4;
+  Decimal trigger_price = 5;
+}
+
+// Cancel by engine order id. Idempotent: a repeat while a cancel is pending makes no second broker call, and
+// cancelling a final order returns it unchanged.
+message CancelOrder {
+  uint64 engine_order_id = 1;
+}
+
+message GetOrder {
+  oneof selector {
+    uint64 engine_order_id = 1;
+    // The caller's own request key (same scope as SubmitOrder).
+    string request_key = 2;
+  }
+}
+
+// Who placed an order. Square off orders are OPERATOR.
+enum OrderScope {
+  ORDER_SCOPE_UNSPECIFIED = 0;
+  ORDER_SCOPE_STRATEGY = 1;
+  ORDER_SCOPE_OPERATOR = 2;
+}
+
+enum ModifyStatus {
+  MODIFY_STATUS_UNSPECIFIED = 0;
+  // Sent to the broker, no answer yet.
+  MODIFY_STATUS_PENDING = 1;
+  MODIFY_STATUS_CONFIRMED = 2;
+  MODIFY_STATUS_REJECTED = 3;
+  // No broker answer by the dispatch deadline; the order keeps its last confirmed values. Never resent.
+  MODIFY_STATUS_UNKNOWN = 4;
+}
+
+// One modify action. The new values are as requested; absent means "not changed".
+message ModifyView {
+  string request_key = 1;
+  ModifyStatus status = 2;
+  int64 quantity = 3;
+  Decimal price = 4;
+  Decimal trigger_price = 5;
+  // Broker's reason; set only for REJECTED.
+  string reject_reason = 6;
+}
+
+message OrderView {
+  uint64 engine_order_id = 1;
+  // Increases on every change to this order; a cache keeps the view with the highest revision.
+  uint64 revision = 2;
+  OrderScope scope = 3;
+  string request_key = 4;
+  Bucket bucket = 5;
+  Side side = 6;
+  OrderType order_type = 7;
+  Purpose purpose = 8;
+  // Last confirmed values; a resolved full-position quantity is shown here.
+  int64 quantity = 9;
+  Decimal price = 10;
+  Decimal trigger_price = 11;
+  OrderStatus status = 12;
+  // Sum of this order's deduplicated fills; can exceed quantity after an overfill.
+  int64 filled_quantity = 13;
+  // Absent until the broker acknowledges the order.
+  string broker_order_id = 14;
+  // Broker's reason; set only for REJECTED.
+  string reject_reason = 15;
+  bool cancel_pending = 16;
+  // The cancel got no broker answer by the dispatch deadline; cancel_pending stays set. Never resent.
+  bool cancel_unconfirmed = 17;
+  bool modify_pending = 18;
+  // The latest modify action; absent if the order was never modified.
+  ModifyView last_modify = 19;
+}
+
+message FillView {
+  // Fills are deduplicated by this id.
+  string broker_fill_id = 1;
+  // Absent for a fill without our order identity (an external fill).
+  uint64 engine_order_id = 2;
+  Bucket bucket = 3;
+  Side side = 4;
+  int64 quantity = 5;
+  Decimal price = 6;
+  // Broker's fill time, nanoseconds since the Unix epoch (UTC).
+  int64 provider_ns = 7;
+  // Larger than the order's remaining quantity. Still counted; the bucket becomes ambiguous (OVERFILL).
+  bool overfill = 8;
+}
+
+// Reply to SubmitOrder, ModifyOrder, CancelOrder and GetOrder. A broker rejection is an order in REJECTED.
+message OrderResult {
+  oneof result {
+    OrderView order = 1;
+    Error error = 2;
+  }
+  // Set only in a ModifyOrder reply with an order: that request key's own action, also when replayed.
+  ModifyView action = 3;
+}

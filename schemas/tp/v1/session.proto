@@ -1,0 +1,83 @@
+// Handshake and the frame envelope. Sockets, framing, correlation and flow control:
+// docs/decisions/0005-values-identifiers-and-socket-protocol.md and 0007-session-and-control-refinements.md.
+edition = "2023";
+
+package tp.v1;
+
+import "tp/v1/bus.proto";
+import "tp/v1/common.proto";
+import "tp/v1/control.proto";
+import "tp/v1/orders.proto";
+import "tp/v1/protocol_version.proto";
+
+// Fixed by the socket: STRATEGY on strategy.sock, OPERATOR on control.sock.
+enum Role {
+  ROLE_UNSPECIFIED = 0;
+  ROLE_STRATEGY = 1;
+  ROLE_OPERATOR = 2;
+}
+
+// The first frame on every connection, within 5 seconds; a second Hello is INVALID_ARGUMENT.
+message Hello {
+  // Required; equal non-zero majors (ADR-0002), else PROTOCOL_INCOMPATIBLE.
+  ProtocolVersion protocol_version = 1;
+  // Required; must match the socket.
+  Role role = 2;
+  // strategy_id and deployment_id: required for STRATEGY, absent for OPERATOR; [A-Za-z0-9._:-]{1,64}.
+  // strategy_id scopes the strategy's request keys; "operator" is reserved (INVALID_ARGUMENT).
+  string strategy_id = 3;
+  // Not the ACTIVE deployment → NOT_STARTED.
+  string deployment_id = 4;
+}
+
+// Reply to Hello. Refused if error is present; the engine then closes the connection.
+message HelloAck {
+  string engine_version = 1;
+  Error error = 2;
+  // Random and non-zero, new at every engine start. A change means seq, revisions and caches start over.
+  uint64 engine_instance = 3;
+  // The engine's version, also on refusal.
+  ProtocolVersion protocol_version = 4;
+}
+
+// One frame. Every request gets exactly one reply: its result (HelloAck for Hello, OrderResult for the
+// four order commands, the matching *Result otherwise) or Envelope.error.
+message Envelope {
+  // Correlation and seq: ADR-0005. Bus events carry no correlation_id; only bus events carry seq.
+  uint64 correlation_id = 1;
+  uint64 seq = 2;
+  oneof body {
+    Hello hello = 10;
+    HelloAck hello_ack = 11;
+    // Strategy requests and replies.
+    SubmitOrder submit_order = 20;
+    ModifyOrder modify_order = 21;
+    CancelOrder cancel_order = 22;
+    GetOrder get_order = 23;
+    OrderResult order_result = 24;
+    Subscribe subscribe = 25;
+    SubscribeResult subscribe_result = 26;
+    SnapshotRequest snapshot_request = 27;
+    SnapshotResult snapshot_result = 28;
+    // Bus events, engine to strategy.
+    Tick tick = 40;
+    TicksDropped ticks_dropped = 41;
+    OrderEvent order_event = 42;
+    FillEvent fill_event = 43;
+    PositionEvent position_event = 44;
+    AlgoStopped algo_stopped = 45;
+    // Operator requests and replies. StartAlgo and StopAlgo both get deployment_result.
+    EngineStatusRequest engine_status_request = 60;
+    EngineStatusResult engine_status_result = 61;
+    StartAlgo start_algo = 62;
+    DeploymentResult deployment_result = 63;
+    StopAlgo stop_algo = 64;
+    SquareOff square_off = 65;
+    SquareOffResult square_off_result = 66;
+    FakeInject fake_inject = 67;
+    FakeInjectResult fake_inject_result = 68;
+    // INVALID_ARGUMENT, echoing correlation_id when known: no body or one this role may not send; or a frame
+    // before Hello, oversize or unparsable, after which the engine closes the connection.
+    Error error = 90;
+  }
+}

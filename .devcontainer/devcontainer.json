@@ -1,0 +1,11 @@
+{
+  "name": "TradingPlatform dev",
+  "build": {
+    "dockerfile": "../packaging/dev/Dockerfile",
+    "context": ".."
+  },
+  "workspaceFolder": "/work",
+  "workspaceMount": "source=${localWorkspaceFolder},target=/work,type=bind",
+  "remoteUser": "dev",
+  "updateRemoteUserUID": true
+}

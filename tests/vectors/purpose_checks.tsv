@@ -1,0 +1,115 @@
+# Shared purpose-check vectors (ADR-0005 steps 3-4, ADR-0006 A), consumed by native/domain.
+# Inputs are taken as valid (validate() passed); a qty <= 0 or an order without qty is INVALID_ARGUMENT
+# as a defensive check. Lot sizes are not checked here.
+# qty and broker_net: '-' means omitted / unknown. platform_net and broker_net are signed (+ long, - short).
+# resting_opposite: remaining qty of the platform's non-final opposite-side orders in the bucket.
+# Clear buckets (ambiguous=false) ignore broker_net and resting_opposite: resting exits are not reserved.
+# An omitted qty resolves to |platform_net|; side is always sent and must oppose the position.
+# Ambiguous buckets: an omitted qty gives AMBIGUOUS_BUCKET first. An explicit qty runs, in order: (1) the
+# normal check; (2) broker_net unknown -> BROKER_POSITION_UNKNOWN; (3) broker_net 0 or opposite in sign, or
+# qty + resting_opposite > |broker_net| -> AMBIGUOUS_EXCEEDS_BROKER_POSITION; (4) qty + resting_opposite >
+# |platform_net| -> PURPOSE_WOULD_FLIP. qty + resting_opposite overflowing gives INTERNAL.
+# ok=true rows give resolved_side/resolved_qty and reject '-'; ok=false rows give '-' '-' and the code.
+# reject: ErrorCode name without the ERROR_CODE_ prefix (schemas/tp/v1/common.proto).
+purpose	side	qty	platform_net	ambiguous	broker_net	resting_opposite	ok	resolved_side	resolved_qty	reject
+order	buy	100	0	false	-	0	true	buy	100	-
+order	sell	50	100	false	-	0	true	sell	50	-
+order	buy	300	100	false	-	0	true	buy	300	-
+order	sell	300	100	false	-	0	true	sell	300	-
+order	buy	100	100	true	40	0	true	buy	100	-
+order	buy	-	100	false	-	0	false	-	-	INVALID_ARGUMENT
+order	buy	0	100	false	-	0	false	-	-	INVALID_ARGUMENT
+close	sell	0	100	false	-	0	false	-	-	INVALID_ARGUMENT
+close	sell	100	100	false	-	0	true	sell	100	-
+close	sell	40	100	false	-	0	true	sell	40	-
+stoploss	sell	100	100	false	100	0	true	sell	100	-
+# clear bucket: resting SELL 100 does not block another SELL 100
+target	sell	100	100	false	100	100	true	sell	100	-
+close	buy	50	100	false	-	0	false	-	-	PURPOSE_WOULD_INCREASE
+stoploss	buy	100	100	false	-	100	false	-	-	PURPOSE_WOULD_INCREASE
+close	sell	101	100	false	-	0	false	-	-	PURPOSE_WOULD_FLIP
+target	sell	200	100	false	-	0	false	-	-	PURPOSE_WOULD_FLIP
+close	sell	100	0	false	-	0	false	-	-	NO_PLATFORM_POSITION
+stoploss	buy	100	0	false	-	0	false	-	-	NO_PLATFORM_POSITION
+close	buy	100	-100	false	-	0	true	buy	100	-
+close	buy	40	-100	false	-	0	true	buy	40	-
+stoploss	buy	100	-100	false	-100	0	true	buy	100	-
+# clear bucket: resting exits larger than the position do not block either
+close	sell	100	100	false	-	150	true	sell	100	-
+# clear bucket, short mirror: resting BUY 100 does not block another BUY 100
+target	buy	100	-100	false	-100	100	true	buy	100	-
+close	sell	50	-100	false	-	0	false	-	-	PURPOSE_WOULD_INCREASE
+stoploss	sell	100	-100	false	-	100	false	-	-	PURPOSE_WOULD_INCREASE
+close	buy	101	-100	false	-	0	false	-	-	PURPOSE_WOULD_FLIP
+target	buy	200	-100	false	-	0	false	-	-	PURPOSE_WOULD_FLIP
+close	sell	-	100	false	-	0	true	sell	100	-
+stoploss	sell	-	100	false	-	100	true	sell	100	-
+target	sell	-	75	false	-	0	true	sell	75	-
+close	buy	-	-100	false	-	0	true	buy	100	-
+stoploss	buy	-	-100	false	-	100	true	buy	100	-
+target	buy	-	-75	false	-	0	true	buy	75	-
+close	buy	-	100	false	-	0	false	-	-	PURPOSE_WOULD_INCREASE
+close	sell	-	-100	false	-	0	false	-	-	PURPOSE_WOULD_INCREASE
+close	sell	-	0	false	-	0	false	-	-	NO_PLATFORM_POSITION
+target	buy	-	0	false	-	0	false	-	-	NO_PLATFORM_POSITION
+close	sell	-	100	true	60	0	false	-	-	AMBIGUOUS_BUCKET
+close	buy	-	-100	true	-60	0	false	-	-	AMBIGUOUS_BUCKET
+close	sell	-	0	true	-	0	false	-	-	AMBIGUOUS_BUCKET
+close	sell	60	100	true	60	0	true	sell	60	-
+close	buy	60	-100	true	-60	0	true	buy	60	-
+close	buy	50	100	true	60	0	false	-	-	PURPOSE_WOULD_INCREASE
+close	sell	101	100	true	150	0	false	-	-	PURPOSE_WOULD_FLIP
+close	sell	60	0	true	60	0	false	-	-	NO_PLATFORM_POSITION
+# ambiguous, platform +100, manual -40, broker +60: SELL 60 ok, 61 and 100 exceed the broker, full refused
+close	sell	61	100	true	60	0	false	-	-	AMBIGUOUS_EXCEEDS_BROKER_POSITION
+close	sell	100	100	true	60	0	false	-	-	AMBIGUOUS_EXCEEDS_BROKER_POSITION
+close	sell	-	100	true	60	0	false	-	-	AMBIGUOUS_BUCKET
+# ambiguous, platform +100, pre-existing manual +50, broker +150: SELL 100 ok, full close refused
+close	sell	100	100	true	150	0	true	sell	100	-
+close	sell	-	100	true	150	0	false	-	-	AMBIGUOUS_BUCKET
+# Q4, platform +100, broker +60: a second SELL 60 while the first rests; a new SELL 60 after it is cancelled
+close	sell	60	100	true	60	60	false	-	-	AMBIGUOUS_EXCEEDS_BROKER_POSITION
+close	sell	60	100	true	60	0	true	sell	60	-
+# resting 40 (UNKNOWN/PENDING_SUBMIT count in full): SELL 20 fits the broker's 60, SELL 21 does not
+stoploss	sell	20	100	true	60	40	true	sell	20	-
+target	sell	21	100	true	60	40	false	-	-	AMBIGUOUS_EXCEEDS_BROKER_POSITION
+# broker +150: resting 100 + SELL 10 exceeds the platform's 100; resting 50 + SELL 50 fits both exactly
+close	sell	10	100	true	150	100	false	-	-	PURPOSE_WOULD_FLIP
+close	sell	50	100	true	150	50	true	sell	50	-
+# broker flat or on the other side; broker unknown; checks run in order (1) to (4)
+close	sell	10	100	true	0	0	false	-	-	AMBIGUOUS_EXCEEDS_BROKER_POSITION
+close	sell	10	100	true	-60	0	false	-	-	AMBIGUOUS_EXCEEDS_BROKER_POSITION
+close	sell	60	100	true	-	0	false	-	-	BROKER_POSITION_UNKNOWN
+stoploss	sell	60	100	true	-	60	false	-	-	BROKER_POSITION_UNKNOWN
+close	sell	101	100	true	-	0	false	-	-	PURPOSE_WOULD_FLIP
+close	sell	50	100	true	-60	100	false	-	-	AMBIGUOUS_EXCEEDS_BROKER_POSITION
+close	sell	50	100	true	60	60	false	-	-	AMBIGUOUS_EXCEEDS_BROKER_POSITION
+close	sell	60	0	true	-	0	false	-	-	NO_PLATFORM_POSITION
+close	buy	50	100	true	-	0	false	-	-	PURPOSE_WOULD_INCREASE
+# plain order is limited only by the cap
+order	sell	300	100	true	60	60	true	sell	300	-
+# short-side mirrors (platform -100, broker -60 or -150)
+close	buy	61	-100	true	-60	0	false	-	-	AMBIGUOUS_EXCEEDS_BROKER_POSITION
+close	buy	100	-100	true	-60	0	false	-	-	AMBIGUOUS_EXCEEDS_BROKER_POSITION
+close	buy	100	-100	true	-150	0	true	buy	100	-
+close	buy	-	-100	true	-150	0	false	-	-	AMBIGUOUS_BUCKET
+stoploss	buy	60	-100	true	-60	60	false	-	-	AMBIGUOUS_EXCEEDS_BROKER_POSITION
+target	buy	20	-100	true	-60	40	true	buy	20	-
+target	buy	21	-100	true	-60	40	false	-	-	AMBIGUOUS_EXCEEDS_BROKER_POSITION
+close	buy	10	-100	true	-150	100	false	-	-	PURPOSE_WOULD_FLIP
+close	buy	10	-100	true	0	0	false	-	-	AMBIGUOUS_EXCEEDS_BROKER_POSITION
+close	buy	10	-100	true	60	0	false	-	-	AMBIGUOUS_EXCEEDS_BROKER_POSITION
+close	buy	60	-100	true	-	0	false	-	-	BROKER_POSITION_UNKNOWN
+close	sell	50	-100	true	60	0	false	-	-	PURPOSE_WOULD_INCREASE
+# qty + resting_opposite or |broker_net| out of range, or a negative resting_opposite
+close	sell	60	100	true	60	9223372036854775807	false	-	-	INTERNAL
+close	buy	1	-100	true	-9223372036854775808	0	false	-	-	INTERNAL
+close	sell	60	100	true	60	-1	false	-	-	INTERNAL
+# a flat or opposite broker position is refused before qty + resting_opposite is summed
+close	sell	60	100	true	0	9223372036854775807	false	-	-	AMBIGUOUS_EXCEEDS_BROKER_POSITION
+close	buy	60	-100	true	0	9223372036854775807	false	-	-	AMBIGUOUS_EXCEEDS_BROKER_POSITION
+close	buy	60	-100	true	60	9223372036854775807	false	-	-	AMBIGUOUS_EXCEEDS_BROKER_POSITION
+# |platform_net| at the int64 limits; INT64_MIN has no positive size
+close	sell	-	9223372036854775807	false	-	0	true	sell	9223372036854775807	-
+close	buy	-	-9223372036854775807	false	-	0	true	buy	9223372036854775807	-
+close	buy	1	-9223372036854775808	false	-	0	false	-	-	INTERNAL

@@ -1,0 +1,6 @@
+# Default owner for everything.
+*             @aadi005
+
+# CI, repository settings and the build image: explicit so future reviewers can be added here.
+/.github/     @aadi005
+/packaging/   @aadi005

@@ -1,0 +1,123 @@
+// Values and identifiers shared by every tp.v1 message. Meanings: docs/decisions/0005-values-identifiers-and-socket-protocol.md.
+edition = "2023";
+
+package tp.v1;
+
+// Exact decimal as text matching -?\d+(\.\d{1,4})?, never rounded. Input may be any valid text
+// ("100.0500"); output and fingerprints use the canonical form ("100.05"). An absent Decimal means
+// "not given", which is different from "0"; a present one with an empty value is INVALID_ARGUMENT.
+message Decimal {
+  string value = 1;
+}
+
+// Canonical instrument id "EXCHANGE:SYMBOL", e.g. "NSE:INFY" or "NFO:NIFTY26NOVFUT".
+message InstrumentId {
+  string value = 1;
+}
+
+// Positions and ambiguity are tracked per bucket: (account, instrument, product).
+message Bucket {
+  string account = 1;
+  InstrumentId instrument = 2;
+  Product product = 3;
+}
+
+enum Side {
+  SIDE_UNSPECIFIED = 0;
+  SIDE_BUY = 1;
+  SIDE_SELL = 2;
+}
+
+// Price fields required per type: LIMIT price; MARKET neither; SL price and trigger; SL_M trigger only.
+enum OrderType {
+  ORDER_TYPE_UNSPECIFIED = 0;
+  ORDER_TYPE_MARKET = 1;
+  ORDER_TYPE_LIMIT = 2;
+  ORDER_TYPE_SL = 3;
+  ORDER_TYPE_SL_M = 4;
+}
+
+// Broker-neutral product; the mapping to Kite MIS/CNC/NRML belongs to the Phase 3 adapter.
+enum Product {
+  PRODUCT_UNSPECIFIED = 0;
+  PRODUCT_INTRADAY = 1;
+  PRODUCT_DELIVERY = 2;
+  PRODUCT_NORMAL = 3;
+}
+
+// Why an order is sent. ORDER is limited only by the per-order cap; the exits (CLOSE, STOPLOSS,
+// TARGET) must reduce the platform's own position in the bucket and may omit quantity.
+enum Purpose {
+  PURPOSE_UNSPECIFIED = 0;
+  PURPOSE_ORDER = 1;
+  PURPOSE_CLOSE = 2;
+  PURPOSE_STOPLOSS = 3;
+  PURPOSE_TARGET = 4;
+}
+
+// Order lifecycle (ADR-0004). REJECTED, CANCELLED, EXPIRED and FILLED are final.
+enum OrderStatus {
+  ORDER_STATUS_UNSPECIFIED = 0;
+  // Recorded, no broker result yet.
+  ORDER_STATUS_PENDING_SUBMIT = 1;
+  ORDER_STATUS_WORKING = 2;
+  ORDER_STATUS_PARTIALLY_FILLED = 3;
+  ORDER_STATUS_FILLED = 4;
+  // Rejected by the broker; a recorded order, not an ErrorCode.
+  ORDER_STATUS_REJECTED = 5;
+  ORDER_STATUS_CANCELLED = 6;
+  ORDER_STATUS_EXPIRED = 7;
+  // May have reached the broker. Resolved only by broker evidence; never resent.
+  ORDER_STATUS_UNKNOWN = 8;
+}
+
+// Why a request was not accepted. Nothing is recorded for any of these except possibly INTERNAL.
+enum ErrorCode {
+  ERROR_CODE_UNSPECIFIED = 0;
+  // OK was never sent: Error only travels in a reply's error arm (ADR-0006).
+  reserved 1;
+  reserved ERROR_CODE_OK;
+  // Bad key or value, missing required field, unknown instrument, tick or lot multiple, or modify
+  // below the filled quantity.
+  ERROR_CODE_INVALID_ARGUMENT = 2;
+  ERROR_CODE_CAP_QUANTITY = 3;
+  ERROR_CODE_CAP_VALUE = 4;
+  // MARKET order with no tick received yet, so its value cannot be capped.
+  ERROR_CODE_NO_REFERENCE_PRICE = 5;
+  ERROR_CODE_PURPOSE_WOULD_INCREASE = 6;
+  ERROR_CODE_PURPOSE_WOULD_FLIP = 7;
+  ERROR_CODE_NO_PLATFORM_POSITION = 8;
+  // Full-position (quantity omitted) exit in an ambiguous bucket.
+  ERROR_CODE_AMBIGUOUS_BUCKET = 9;
+  ERROR_CODE_AMBIGUOUS_EXCEEDS_BROKER_POSITION = 10;
+  ERROR_CODE_BROKER_POSITION_UNKNOWN = 11;
+  // Request key reused with different parameters.
+  ERROR_CODE_KEY_CONFLICT = 12;
+  // Too many requests in flight on this connection.
+  ERROR_CODE_BUSY = 13;
+  ERROR_CODE_ALGO_STOPPED = 14;
+  ERROR_CODE_NOT_STARTED = 15;
+  ERROR_CODE_UNKNOWN_ORDER = 16;
+  // PENDING_SUBMIT and UNKNOWN orders cannot be cancelled.
+  ERROR_CODE_NOT_CANCELLABLE = 17;
+  // Modify while a cancel or another modify is PENDING, or cancel while a modify is PENDING. A modify
+  // in UNKNOWN does not block cancel (ADR-0006).
+  ERROR_CODE_ACTION_PENDING = 18;
+  ERROR_CODE_PROTOCOL_INCOMPATIBLE = 19;
+  // Reserved for Phase 3 (broker rate limits); not returned in Phase 2.
+  ERROR_CODE_RATE_LIMITED = 20;
+  // Engine bug; always reported, never hidden.
+  ERROR_CODE_INTERNAL = 21;
+  // Modify of a final, PENDING_SUBMIT or UNKNOWN order.
+  ERROR_CODE_NOT_MODIFIABLE = 22;
+  // StartAlgo while another deployment is ACTIVE (ADR-0007).
+  ERROR_CODE_DEPLOYMENT_ACTIVE = 23;
+  // StartAlgo while a Square off is RUNNING (ADR-0007).
+  ERROR_CODE_SQUARE_OFF_RUNNING = 24;
+}
+
+message Error {
+  ErrorCode code = 1;
+  // Human-readable detail for logs; not meant to be parsed.
+  string message = 2;
+}

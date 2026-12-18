@@ -1,0 +1,21 @@
+# gitleaks config (CI job "secrets", scripts/ci/secrets.sh). GitHub secret scanning is not
+# available for this private personal repository, so this is the secret-scanning gate (ADR-0002).
+title = "TradingPlatform"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "kite-connect-credential"
+description = "Zerodha Kite Connect API key, API secret or access token"
+regex = '''(?i)\b(?:kite[_-]?)?(api[_-]?key|api[_-]?secret|access[_-]?token)\b["']?\s*[:=]\s*["']?([a-z0-9]{16,32})\b'''
+secretGroup = 2
+keywords = ["api_key", "apikey", "api-key", "api_secret", "apisecret", "api-secret", "access_token", "accesstoken", "access-token"]
+
+[[allowlists]]
+description = "Redacted recorded broker fixtures"
+paths = ['''^tests/fixtures/.*\.redacted\.json$''']
+
+[[allowlists]]
+description = "Vendored SQLite amalgamation, verified by SHA3-256 (scripts/vendor-sqlite.sh); identifiers like sqlite3_api->xKey trip generic-api-key"
+paths = ['''^third_party/sqlite/sqlite3\.c$''']

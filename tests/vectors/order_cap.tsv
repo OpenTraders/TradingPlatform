@@ -1,0 +1,45 @@
+# Shared per-order cap vectors, consumed by native/domain. The rules and check order are stated once, in
+# native/domain/include/tp/domain/order_cap.hpp (check_cap).
+# qty is the quantity as sent ('-': a full-position exit); resolved_qty is the one that is capped.
+# side does not change the result. price, trigger, last_price: '-' means absent (last_price: no tick received yet).
+# result: 'ok', or the ErrorCode name without the ERROR_CODE_ prefix (schemas/tp/v1/common.proto).
+purpose	side	type	qty	resolved_qty	price	trigger	last_price	max_qty	max_value	result
+# boundaries: quantity and value exactly at the cap are accepted; one unit or 0.0001 above is not
+order	buy	market	500	500	-	-	20	500	10000	ok
+order	buy	market	501	501	-	-	20	501	10020	ok
+order	buy	market	501	501	-	-	20	500	1000000	CAP_QUANTITY
+order	buy	limit	100	100	100.05	-	-	100	10005	ok
+order	buy	limit	100	100	100.05	-	-	100	10004.9999	CAP_VALUE
+order	buy	limit	1	1	10005.0001	-	-	100	10005	CAP_VALUE
+# which price values the order
+order	buy	limit	100	100	50	-	500	100	5000	ok
+order	buy	market	100	100	-	-	50	100	5000	ok
+order	buy	market	100	100	-	-	50.0001	100	5000	CAP_VALUE
+order	buy	sl	100	100	101	99.5	-	100	10100	ok
+order	buy	sl	100	100	101	99.5	-	100	10099.9999	CAP_VALUE
+order	buy	sl_m	100	100	-	99.5	200	100	9950	ok
+# a sell sl with the trigger above the price is still valued at the limit price
+close	sell	sl	100	100	99	99.5	-	100	9900	ok
+close	sell	sl	100	100	99	99.5	-	100	9899.9999	CAP_VALUE
+order	buy	sl_m	100	100	-	99.5	-	100	9949.9999	CAP_VALUE
+# a market order needs a tick
+order	buy	market	100	100	-	-	-	100	1000000	NO_REFERENCE_PRICE
+order	buy	market	100	100	-	-	0	500	1000000	NO_REFERENCE_PRICE
+order	buy	market	100	100	-	-	-1	500	1000000	NO_REFERENCE_PRICE
+# order of checks: CAP_QUANTITY before NO_REFERENCE_PRICE before CAP_VALUE
+order	buy	market	501	501	-	-	-	500	1000000	CAP_QUANTITY
+order	buy	limit	600	600	1000	-	-	500	10000	CAP_QUANTITY
+# exits are capped too, full-position exits at their resolved quantity
+close	sell	limit	200	200	10	-	-	100	1000000	CAP_QUANTITY
+close	sell	market	-	100	-	-	100	100	10000	ok
+close	sell	market	-	101	-	-	100	100	1000000	CAP_QUANTITY
+close	sell	market	-	100	-	-	-	100	1000000	NO_REFERENCE_PRICE
+stoploss	sell	sl_m	-	100	-	99	-	100	9899.9999	CAP_VALUE
+target	sell	limit	-	100	120	-	-	100	12000	ok
+# overflow: a value too large for a Decimal is above every cap
+order	buy	limit	9223372036854775807	9223372036854775807	0.0001	-	-	9223372036854775807	922337203685477.5807	ok
+order	buy	limit	9223372036854775807	9223372036854775807	0.0002	-	-	9223372036854775807	922337203685477.5807	CAP_VALUE
+order	buy	limit	2	2	922337203685477.5807	-	-	10	922337203685477.5807	CAP_VALUE
+# a resolved quantity <= 0 never reaches the cap from validate()/check_purpose(); defensive
+order	buy	limit	0	0	100	-	-	100	1000000	INVALID_ARGUMENT
+order	buy	limit	-5	-5	100	-	-	100	1000000	INVALID_ARGUMENT

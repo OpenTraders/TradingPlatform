@@ -1,0 +1,4 @@
+# Style decision recorded in docs/decisions/0002-repo-layout-container-ci.md.
+BasedOnStyle: LLVM
+ColumnLimit: 100
+IncludeBlocks: Regroup

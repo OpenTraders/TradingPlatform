@@ -1,0 +1,3 @@
+# Build context is the repo root, but the image only needs the version manifest.
+*
+!packaging/dev/

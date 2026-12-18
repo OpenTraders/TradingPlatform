@@ -1,0 +1,145 @@
+// The fake broker's durable state (IMPL-244, --fake-state), stored as JSON. Fake-only: not part of
+// the wire protocol (schemas/). Decimals are scaled by 10^4 (domain::Decimal::scaled), quantities
+// are in units, domain enums hold their to_string names (Order.stage its C++ value), times are
+// int64 ns since the Unix epoch.
+syntax = "proto3";
+
+package tp.fake.v1;
+
+message Tick {
+  string instrument = 1;
+  int64 last_price = 2;
+  int64 provider_ns = 3;
+}
+
+message Count {
+  string tag = 1;
+  uint64 count = 2;
+}
+
+message Faults {
+  bool lose_next_ack = 1;
+  bool reject_next = 2;
+  bool lose_next_cancel_ack = 3;
+  bool lose_next_modify_ack = 4;
+  uint64 duplicate_next_events = 5;
+  int64 delay_ns = 6;
+  bool deliver_fill_before_ack = 7;
+  bool stale_update_after_terminal = 8;
+  bool deliver_position_before_fill = 9;
+  bool fill_during_cancel = 10;
+  int64 overfill_next = 11;
+  bool resync_without_positions = 12;
+}
+
+message Bucket {
+  string account = 1;
+  string instrument = 2;
+  string product = 3;
+}
+
+message Terms {
+  optional int64 quantity = 1;
+  optional int64 price = 2;
+  optional int64 trigger = 3;
+}
+
+message Request {
+  uint64 engine_order_id = 1;
+  string tag = 2;
+  string instrument = 3;
+  string product = 4;
+  string side = 5;
+  string type = 6;
+  string purpose = 7;
+  Terms terms = 8;
+  string resolved_side = 9;
+  int64 resolved_quantity = 10;
+}
+
+message Update {
+  optional string tag = 1;
+  string broker_order_id = 2;
+  string status = 3;
+  int64 filled = 4;
+  optional string reject_reason = 5;
+  Terms terms = 6;
+  int64 provider_ns = 7;
+}
+
+message Fill {
+  optional string broker_order_id = 1;
+  optional string tag = 2;
+  Bucket bucket = 3;
+  string broker_fill_id = 4;
+  string side = 5;
+  int64 quantity = 6;
+  int64 price = 7;
+  int64 provider_ns = 8;
+}
+
+message Position {
+  Bucket bucket = 1;
+  int64 net = 2;
+  int64 provider_ns = 3;
+}
+
+message Order {
+  Request request = 1;
+  int32 stage = 2;
+  int64 decided = 3;
+  uint64 fills = 4;
+  int64 price = 5;
+  int64 answered = 6;
+  Update last_returned = 7;
+  repeated Fill returned_fills = 8;
+}
+
+// SubmitAccepted (id, text = broker order id), SubmitRejected (id, text = reason), ModifyResult
+// and CancelResult (id = action id, accepted, text = reason).
+message Answer {
+  uint64 id = 1;
+  string text = 2;
+  bool accepted = 3;
+}
+
+message Event {
+  oneof kind {
+    Answer submit_accepted = 1;
+    Answer submit_rejected = 2;
+    Answer modify_result = 3;
+    Answer cancel_result = 4;
+    Update update = 5;
+    Fill fill = 6;
+    Position position = 7;
+    Tick tick = 8;
+  }
+}
+
+// One queued event, in queue order (by due time, then scheduling order).
+message Queued {
+  int64 due_ns = 1;
+  Event event = 2;
+  optional uint64 order = 3;
+  bool lost = 4;
+  bool replay = 5;
+}
+
+message FakeState {
+  uint32 version = 1; // kStateVersion in fake_state.cpp; any other is refused
+  int64 now_ns = 2;
+  uint64 rng = 3;
+  optional int64 next_tick_ns = 4;
+  uint64 received_submits = 5;
+  uint64 received_cancels = 6;
+  uint64 received_modifies = 7;
+  repeated Count by_tag = 8; // repeated, not map: maps print in no fixed order
+  repeated Tick prices = 9;  // provider_ns unused
+  repeated Order book = 10;
+  repeated Queued queue = 11;
+  repeated Position positions = 12;
+  repeated Fill external_fills = 13;
+  uint64 externals = 14;
+  Faults faults = 15;
+  int64 tick_interval_ns = 16; // the Options' walk it was made with; another is refused
+}

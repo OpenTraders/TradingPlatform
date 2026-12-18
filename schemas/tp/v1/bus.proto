@@ -1,0 +1,100 @@
+// Bus events and the strategy's subscribe and snapshot requests. Delivery and backpressure:
+// docs/decisions/0005-values-identifiers-and-socket-protocol.md; event scope: ADR-0007.
+// OrderEvent and FillEvent cover the strategy's own orders only; PositionEvent covers every bucket.
+edition = "2023";
+
+package tp.v1;
+
+import "tp/v1/common.proto";
+import "tp/v1/orders.proto";
+
+// Add instruments to this connection's tick subscription. Ticks are sent only for subscribed
+// instruments; order, fill and position events need no subscription. Empty or unknown → INVALID_ARGUMENT.
+message Subscribe {
+  repeated InstrumentId instruments = 1;
+}
+
+// On success, the connection's whole subscription after this request.
+message SubscribeResult {
+  oneof result {
+    Subscribe subscription = 1;
+    Error error = 2;
+  }
+}
+
+message Tick {
+  InstrumentId instrument = 1;
+  Decimal last_price = 2;
+  // Provider's tick time, nanoseconds since the Unix epoch (UTC).
+  int64 provider_ns = 3;
+}
+
+// Sent when buffer space returns: this many ticks were dropped on this connection since the last marker.
+message TicksDropped {
+  uint64 count = 1;
+}
+
+message OrderEvent {
+  OrderView order = 1;
+}
+
+message FillEvent {
+  FillView fill = 1;
+}
+
+// Why a bucket is ambiguous (ADR-0005). The first reason is kept; never cleared in Phase 2.
+enum AmbiguityReason {
+  AMBIGUITY_REASON_UNSPECIFIED = 0;
+  AMBIGUITY_REASON_EXTERNAL_FILL = 1;
+  AMBIGUITY_REASON_POSITION_MISMATCH = 2;
+  AMBIGUITY_REASON_OVERFILL = 3;
+}
+
+message PositionView {
+  Bucket bucket = 1;
+  // See SnapshotRequest.
+  uint64 revision = 2;
+  // Signed units from the platform's own deduplicated fills.
+  int64 platform_net = 3;
+  // The broker's latest account position. Absent until a position report arrives, also after a restart.
+  int64 broker_net = 4;
+  bool ambiguous = 5;
+  // Set only when ambiguous.
+  AmbiguityReason ambiguity_reason = 6;
+}
+
+message PositionEvent {
+  PositionView position = 1;
+}
+
+enum StopReason {
+  STOP_REASON_UNSPECIFIED = 0;
+  STOP_REASON_OPERATOR_STOP = 1;
+  STOP_REASON_SQUARE_OFF = 2;
+}
+
+// Sent to the deployment's strategy connections when it is stopped, before they are closed.
+message AlgoStopped {
+  string deployment_id = 1;
+  StopReason reason = 2;
+}
+
+// Revision rule (OrderView and PositionView): it increases on every change; per order and per bucket the
+// highest revision wins, whether it came in a Snapshot or a live event. Revisions are comparable only
+// within one HelloAck.engine_instance; on a new instance, replace the caches with a fresh Snapshot.
+message SnapshotRequest {}
+
+// Non-final orders in scope plus tracked buckets, so it fits one 1 MiB frame. Fills missed while
+// disconnected are not replayed: OrderView.filled_quantity and positions are authoritative.
+message Snapshot {
+  // A cached order missing here is final; GetOrder returns it.
+  repeated OrderView orders = 1;
+  repeated PositionView positions = 2;
+}
+
+message SnapshotResult {
+  oneof result {
+    Snapshot snapshot = 1;
+    Error error = 2;
+  }
+}
