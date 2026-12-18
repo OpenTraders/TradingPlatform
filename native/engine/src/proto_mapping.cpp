@@ -2,13 +2,21 @@
 
 #include "tp/domain/decimal.hpp"
 #include "tp/domain/instrument.hpp"
+#include "tp/domain/order.hpp"
 #include "tp/domain/order_enums.hpp"
+#include "tp/domain/order_params.hpp"
+#include "tp/domain/quantity.hpp"
 #include "tp/domain/reject_code.hpp"
 #include "tp/engine/engine.hpp"
+#include "tp/engine/journal.hpp"
 #include "tp/v1/common.pb.h"
+#include "tp/v1/orders.pb.h"
 
+#include <cstdint>
 #include <expected>
 #include <format>
+#include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -34,6 +42,42 @@ template <typename E> Mapped<E> checked(int wire, E last, std::string_view what,
 
 template <typename W, typename E> W wire(E value) {
   return static_cast<W>(std::to_underlying(value));
+}
+
+// The first rejection among mapped, in order, if any.
+template <typename... T> std::optional<Rejection> first_error(const Mapped<T> &...mapped) {
+  std::optional<Rejection> error;
+  ((error = (error || mapped) ? error : std::optional(mapped.error())), ...);
+  return error;
+}
+
+// The quantity, price and trigger_price of in: absent stays absent; a present decimal must be
+// valid.
+template <typename M> Mapped<domain::OrderTerms> terms_from(const M &in) {
+  using Price = Mapped<std::optional<domain::Decimal>>;
+  const Price price = in.has_price() ? Price(from_proto(in.price())) : std::nullopt;
+  const Price trigger =
+      in.has_trigger_price() ? Price(from_proto(in.trigger_price())) : std::nullopt;
+  if (auto error = first_error(price, trigger)) {
+    return std::unexpected(std::move(*error));
+  }
+  return domain::OrderTerms{
+      .quantity = in.has_quantity() ? std::optional(domain::Quantity(in.quantity())) : std::nullopt,
+      .price = *price,
+      .trigger = *trigger};
+}
+
+// Sets the terms in out that are present.
+template <typename M> void set_terms(M &out, const domain::OrderTerms &terms) {
+  if (terms.quantity) {
+    out.set_quantity(terms.quantity->units());
+  }
+  if (terms.price) {
+    *out.mutable_price() = to_proto(*terms.price);
+  }
+  if (terms.trigger) {
+    *out.mutable_trigger_price() = to_proto(*terms.trigger);
+  }
 }
 
 } // namespace
@@ -118,6 +162,88 @@ v1::Error to_proto(const Rejection &rejection) {
   v1::Error out;
   out.set_code(to_proto(rejection.code));
   out.set_message(rejection.message);
+  return out;
+}
+
+Mapped<SubmitCommand> from_proto(const v1::SubmitOrder &submit) {
+  auto instrument = from_proto(submit.instrument());
+  const auto product = from_proto(submit.product());
+  const auto side = from_proto(submit.side());
+  const auto type = from_proto(submit.order_type());
+  const auto purpose = from_proto(submit.purpose());
+  const auto terms = terms_from(submit);
+  if (auto error = first_error(instrument, product, side, type, purpose, terms)) {
+    return std::unexpected(std::move(*error));
+  }
+  return SubmitCommand{.scope = {},
+                       .request_key = submit.request_key(),
+                       .params = {.instrument = std::move(*instrument),
+                                  .product = *product,
+                                  .side = *side,
+                                  .type = *type,
+                                  .purpose = *purpose,
+                                  .quantity = terms->quantity,
+                                  .price = terms->price,
+                                  .trigger = terms->trigger}};
+}
+
+Mapped<ModifyCommand> from_proto(const v1::ModifyOrder &modify) {
+  if (modify.engine_order_id() == 0 ||
+      modify.engine_order_id() > std::numeric_limits<std::int64_t>::max()) {
+    return invalid(
+        std::format("engine_order_id missing or out of range ({})", modify.engine_order_id()));
+  }
+  return terms_from(modify).transform([&](const domain::OrderTerms &terms) {
+    return ModifyCommand{.scope = {},
+                         .request_key = modify.request_key(),
+                         .engine_order_id = modify.engine_order_id(),
+                         .quantity = terms.quantity,
+                         .price = terms.price,
+                         .trigger = terms.trigger};
+  });
+}
+
+v1::ModifyView modify_view(const ActionRecord &action) {
+  v1::ModifyView out;
+  const OrderAction &modify = action.action;
+  if (modify.request_key) {
+    out.set_request_key(std::string(modify.request_key->value()));
+  }
+  // ModifyStatus numbers ActionStatus from 1 (0 is UNSPECIFIED).
+  out.set_status(static_cast<v1::ModifyStatus>(std::to_underlying(modify.status) + 1));
+  set_terms(out, {.quantity = modify.quantity, .price = modify.price, .trigger = modify.trigger});
+  if (!action.reject_reason.empty()) {
+    out.set_reject_reason(action.reject_reason);
+  }
+  return out;
+}
+
+v1::OrderView to_proto(const domain::Order &order, std::string_view account) {
+  v1::OrderView out;
+  out.set_engine_order_id(order.engine_order_id);
+  out.set_revision(order.revision);
+  out.set_scope(order.scope == kOperatorScope ? v1::ORDER_SCOPE_OPERATOR
+                                              : v1::ORDER_SCOPE_STRATEGY);
+  out.set_request_key(std::string(order.request_key.value()));
+  const domain::OrderParams &params = order.params;
+  *out.mutable_bucket() = to_proto(domain::BucketKey{
+      .account = std::string(account), .instrument = params.instrument, .product = params.product});
+  out.set_side(to_proto(order.resolved.side));
+  out.set_order_type(to_proto(params.type));
+  out.set_purpose(to_proto(params.purpose));
+  set_terms(
+      out, {.quantity = order.resolved.quantity, .price = params.price, .trigger = params.trigger});
+  out.set_status(to_proto(order.status));
+  out.set_filled_quantity(order.filled.units());
+  if (order.broker_order_id) {
+    out.set_broker_order_id(*order.broker_order_id);
+  }
+  if (order.reject_reason) {
+    out.set_reject_reason(*order.reject_reason);
+  }
+  out.set_cancel_pending(order.cancel_pending);
+  out.set_cancel_unconfirmed(order.cancel_unconfirmed);
+  out.set_modify_pending(order.modify_pending);
   return out;
 }
 

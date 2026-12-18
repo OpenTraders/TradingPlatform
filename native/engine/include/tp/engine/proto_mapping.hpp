@@ -2,10 +2,14 @@
 
 #include "tp/domain/decimal.hpp"
 #include "tp/domain/instrument.hpp"
+#include "tp/domain/order.hpp"
 #include "tp/domain/order_enums.hpp"
+#include "tp/domain/order_params.hpp"
 #include "tp/domain/reject_code.hpp"
 #include "tp/engine/engine.hpp"
+#include "tp/engine/journal.hpp"
 #include "tp/v1/common.pb.h"
+#include "tp/v1/orders.pb.h"
 
 #include <expected>
 #include <string_view>
@@ -25,6 +29,7 @@ template <typename T> using Mapped = std::expected<T, Rejection>;
 [[nodiscard]] Mapped<domain::InstrumentId> from_proto(const v1::InstrumentId &id);
 [[nodiscard]] v1::InstrumentId to_proto(const domain::InstrumentId &id);
 // Instrument and product are required; an empty or absent account defaults to `account`.
+// Other accounts pass through: callers that accept only the engine's own must check it.
 [[nodiscard]] Mapped<domain::BucketKey> from_proto(const v1::Bucket &bucket,
                                                    std::string_view account);
 [[nodiscard]] v1::Bucket to_proto(const domain::BucketKey &bucket);
@@ -45,5 +50,16 @@ template <typename T> using Mapped = std::expected<T, Rejection>;
 [[nodiscard]] Mapped<domain::RejectCode> from_proto(v1::ErrorCode code);
 [[nodiscard]] v1::ErrorCode to_proto(domain::RejectCode code);
 [[nodiscard]] v1::Error to_proto(const Rejection &rejection);
+
+// scope and deployment_id are the caller's; the request key is checked by the engine. Absent
+// values stay absent, not zero. A submit needs the instrument and every enum; a modify needs
+// engine_order_id in 1..INT64_MAX, and "at least one new value" is the engine's check.
+[[nodiscard]] Mapped<SubmitCommand> from_proto(const v1::SubmitOrder &submit);
+[[nodiscard]] Mapped<ModifyCommand> from_proto(const v1::ModifyOrder &modify);
+
+// Values as requested, absent if not changed.
+[[nodiscard]] v1::ModifyView modify_view(const ActionRecord &action);
+// account is the engine's (an Order has none); the caller sets last_modify with modify_view.
+[[nodiscard]] v1::OrderView to_proto(const domain::Order &order, std::string_view account);
 
 } // namespace tp::engine
