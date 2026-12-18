@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# The local CI job set: runs every scripts/ci/<job>.sh that exists, in order.
+# The local CI job set: runs every scripts/ci/<job>.sh that exists, in order (cheap jobs first).
 # pr-size runs only when TP_PR_BASE names a base ref (pr-size needs a base ref).
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 require_in_container
 cd "${TP_ROOT}"
 
-JOBS=(toolchain-report schemas cpp-gcc cpp-sanitizers cpp-lint python desktop secrets pr-size)
+JOBS=(toolchain-report schemas pr-size secrets python desktop cpp-gcc cpp-sanitizers cpp-lint)
 
 declare -A result
 overall=0

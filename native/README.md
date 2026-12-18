@@ -28,4 +28,4 @@ Directories are created when they get real code; there are no placeholder direct
 | --- | --- | --- |
 | `gcc-release` | GCC 15 | Release build + tests (CI job `cpp-gcc`) |
 | `clang-asan-ubsan` | Clang 21 | Debug + AddressSanitizer + UndefinedBehaviorSanitizer (CI job `cpp-sanitizers`) |
-| `clang-tidy` | Clang 21 | compile database for clang-tidy (CI job `cpp-lint`) |
+| `clang-tidy` | Clang 21 | Debug build running clang-tidy on every TU (CI job `cpp-lint`) |

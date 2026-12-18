@@ -9,6 +9,7 @@ endif()
 # the protos with ${TP_PROTOC} into the build tree.
 function(tp_proto_library target import_dir)
   add_library(${target} STATIC)
+  set_target_properties(${target} PROPERTIES CXX_CLANG_TIDY "") # generated code is not linted
   protobuf_generate(TARGET ${target} LANGUAGE cpp PROTOC_EXE ${TP_PROTOC} PROTOS ${ARGN}
                     IMPORT_DIRS "${import_dir}" PROTOC_OUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/gen")
   target_link_libraries(${target} PUBLIC protobuf::libprotobuf PRIVATE tp_sanitizers)
