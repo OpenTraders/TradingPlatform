@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Refuse direct pushes to main: changes reach main through pull requests (CONTRIBUTING.md).
-# Set TP_ALLOW_MAIN_PUSH=1 for a deliberate exception (the initial repository push).
+# Refuse direct pushes to main and development: changes reach them through pull requests
+# (CONTRIBUTING.md). Set TP_ALLOW_MAIN_PUSH=1 for a deliberate exception.
 # Installed by scripts/hooks/install.sh (git config core.hooksPath scripts/hooks).
 set -euo pipefail
 
 while read -r _local_ref _local_sha remote_ref _remote_sha; do
-  if [[ "${remote_ref}" == "refs/heads/main" && "${TP_ALLOW_MAIN_PUSH:-}" != "1" ]]; then
-    echo "pre-push: direct push to main refused; open a pull request instead." >&2
+  if [[ ("${remote_ref}" == "refs/heads/main" || "${remote_ref}" == "refs/heads/development") &&
+    "${TP_ALLOW_MAIN_PUSH:-}" != "1" ]]; then
+    echo "pre-push: direct push to ${remote_ref#refs/heads/} refused; open a pull request instead." >&2
     echo "pre-push: (deliberate exception: TP_ALLOW_MAIN_PUSH=1 git push ...)" >&2
     exit 1
   fi

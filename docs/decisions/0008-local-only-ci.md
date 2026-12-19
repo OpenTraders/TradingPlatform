@@ -45,3 +45,12 @@ job already runs from `scripts/ci/<job>.sh` inside the dev container, so nothing
 
 - GitHub Docs, disabling and enabling a workflow: https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-workflow-runs/disabling-and-enabling-a-workflow
 - GitHub Docs, about billing for GitHub Actions: https://docs.github.com/en/billing/managing-billing-for-your-products/managing-billing-for-github-actions/about-billing-for-github-actions
+
+## Update 2026-12-18: development branch and server-side protection
+
+The repository is now public (`OpenTraders/TradingPlatform`). Work integrates on `development`;
+`main` takes one PR per release. Both branches have a GitHub ruleset: a PR with an approving
+code-owner review is required, stale approvals are dismissed, review threads must be resolved, and
+force pushes and deletion are blocked. Checks still run only locally: there are no required status
+checks and GitHub Actions stays disabled. The local `pre-push` hook refuses direct pushes to both
+branches. See [CONTRIBUTING.md](../../CONTRIBUTING.md).
