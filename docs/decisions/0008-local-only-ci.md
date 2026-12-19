@@ -16,10 +16,10 @@ job already runs from `scripts/ci/<job>.sh` inside the dev container, so nothing
 ## Decision
 
 - All checks run locally. `scripts/dev.sh ci` runs `scripts/ci/run-all.sh`, which has nine jobs:
-  `toolchain-report`, `schemas`, `cpp-gcc`, `cpp-sanitizers`, `cpp-lint`, `python`, `desktop`,
-  `secrets` and `pr-size`. `pr-size` runs only when `TP_PR_BASE=<base ref>` is set, e.g.
-  `TP_PR_BASE=origin/main scripts/ci/pr-size.sh`. On macOS with Colima use
-  `TP_BUILDX="colima ssh -- docker buildx"`.
+  `toolchain-report`, `schemas`, `pr-size`, `secrets`, `python`, `desktop`, `cpp-gcc`,
+  `cpp-sanitizers` and `cpp-lint`. `pr-size` runs only when `TP_PR_BASE=<base ref>` is set, e.g.
+  `TP_PR_BASE=origin/main scripts/ci/pr-size.sh`. The container runtime is Podman (see the
+  2026-12-18 update below).
 - Every PR passes the full local run on its exact head; results go in the PR body.
 - No server-side required checks or branch protection. The rules: PR-only changes to `main`,
   owner approval for every merge, squash merge, and the local `pre-push` hook
@@ -54,3 +54,9 @@ code-owner review is required, stale approvals are dismissed, review threads mus
 force pushes and deletion are blocked. Checks still run only locally: there are no required status
 checks and GitHub Actions stays disabled. The local `pre-push` hook refuses direct pushes to both
 branches. See [CONTRIBUTING.md](../../CONTRIBUTING.md).
+
+## Update 2026-12-18: Podman
+
+`scripts/dev.sh` runs the dev image with Podman (`podman build`, `podman run --userns=keep-id`)
+instead of Docker with BuildKit. `TP_PODMAN` replaces `TP_BUILDX`. The Dockerfile and
+`.dockerignore` keep their names; Podman reads them as they are.

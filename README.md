@@ -28,10 +28,9 @@ All builds and checks run inside one Linux dev container (Ubuntu 26.04, toolchai
 [packaging/dev/versions.env](packaging/dev/versions.env), rationale in
 [ADR-0001](docs/decisions/0001-toolchain-baseline.md)). Building natively on macOS is not supported.
 
-Prerequisites: Docker with BuildKit (`docker buildx`). On macOS, Colima works with at least
-4 CPUs and 8 GiB memory (`colima start --cpu 4 --memory 8`) and the `docker-buildx` plugin
-(`brew install docker-buildx`, then follow the brew caveats). Without the plugin, any buildx
-binary can be used via `TP_BUILDX`, for example `TP_BUILDX="colima ssh -- docker buildx"`.
+Prerequisites: Podman. On macOS, use a Podman machine with at least 4 CPUs and 8 GiB memory
+(`podman machine init --cpus 4 --memory 8192`, then `podman machine start`). A different podman
+binary or wrapper can be used via `TP_PODMAN`.
 
 **Reproduce CI locally (the one documented command):**
 

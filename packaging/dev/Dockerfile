@@ -97,7 +97,7 @@ ENV PATH=/opt/node/bin:/opt/tp-deps/bin:${PATH} \
     npm_config_update_notifier=false \
     HOME=/home/dev
 # Remove the stock 'ubuntu' user (it owns UID/GID 1000) and create 'dev'.
-# HOME and cache dirs are world-writable (sticky) so `docker run --user <host uid>` works too.
+# HOME and cache dirs are world-writable (sticky) so `podman run --user <host uid>` works too.
 RUN set -eux; \
     if id ubuntu >/dev/null 2>&1; then userdel -r ubuntu; fi; \
     if getent group "${USER_GID}" >/dev/null; then groupdel "$(getent group "${USER_GID}" | cut -d: -f1)"; fi; \

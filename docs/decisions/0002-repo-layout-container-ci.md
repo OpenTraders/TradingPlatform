@@ -97,7 +97,7 @@ protection in the same change**, or merges deadlock. CONTRIBUTING.md mirrors thi
 - A cold image build compiles Abseil, Protobuf and GoogleTest. Expect about 10-20 minutes on
   a 4-vCPU runner. Cache eviction (7 days unused, 10 GB per repository) triggers it again.
 - About 10 jobs per run use the Actions minutes budget. `concurrency` cancels superseded runs.
-- Developers need Docker with BuildKit (`docker buildx`). Native macOS builds are unsupported.
+- Developers need a container runtime; Podman since 2026-12-18 ([ADR-0008](0008-local-only-ci.md)). Native macOS builds are unsupported.
 - Large features must land as a series of PRs of at most 500 counted lines, ideally 300 or fewer.
 
 ## Sources

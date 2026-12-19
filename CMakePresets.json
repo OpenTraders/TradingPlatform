@@ -32,12 +32,14 @@
     },
     {
       "name": "clang-tidy",
-      "displayName": "Clang 21, Debug (compile_commands for clang-tidy)",
+      "displayName": "Clang 21, Debug, clang-tidy on every C++ TU",
       "inherits": "base",
       "cacheVariables": {
         "CMAKE_C_COMPILER": "clang-21",
         "CMAKE_CXX_COMPILER": "clang++-21",
-        "CMAKE_BUILD_TYPE": "Debug"
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_CXX_CLANG_TIDY": "clang-tidy;-quiet",
+        "CMAKE_GTEST_DISCOVER_TESTS_DISCOVERY_MODE": "PRE_TEST"
       }
     }
   ],

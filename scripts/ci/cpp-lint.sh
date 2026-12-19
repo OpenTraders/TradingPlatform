@@ -10,9 +10,16 @@ mapfile -t sources < <(git ls-files --cached --others --exclude-standard 'native
 log "clang-format --dry-run -Werror (${#sources[@]} files)"
 clang-format --dry-run -Werror "${sources[@]}"
 
+# clang-tidy runs per TU in the preset build: ninja re-checks only changed TUs, and a failed TU
+# writes no new object so it stays dirty. A .clang-tidy/toolchain change or TP_TIDY_FULL=1
+# (the pre-merge run) starts from an empty build dir.
+stamp="$(cat .clang-tidy /opt/tp-toolchain.txt | sha256sum)"
+if [[ "${TP_TIDY_FULL:-}" == 1 || "$(cat build/clang-tidy/tidy.stamp 2>/dev/null)" != "${stamp}" ]]; then
+  log "clang-tidy: full run"
+  rm -rf build/clang-tidy
+fi
 log "clang-tidy"
 cmake --preset clang-tidy >/dev/null
-# Generated protobuf headers must exist before tidy can parse sources that include them.
-cmake --build --preset clang-tidy --target tp_proto tp_adapters_fake_proto >/dev/null
-run-clang-tidy -p build/clang-tidy -quiet -j "$(nproc)" "^${TP_ROOT}/native/"
+echo "${stamp}" >build/clang-tidy/tidy.stamp
+cmake --build --preset clang-tidy -- -k 0
 log "cpp-lint OK"
